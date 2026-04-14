@@ -4,7 +4,7 @@ use ethrex_p2p::types::{Node, NodeRecord};
 use ethrex_p2p::utils::public_key_from_signing_key;
 use ethrex_rlp::decode::RLPDecode;
 use ethrex_rlp::encode::RLPEncode;
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 use secp256k1::SecretKey;
 use std::{net::SocketAddr, str::FromStr};
 
@@ -73,7 +73,7 @@ async fn encode_node_record_to_enr_url() {
     let addr = std::net::SocketAddr::from_str("127.0.0.1:30303").unwrap();
 
     let mut storage =
-        Store::new("", EngineType::InMemory).expect("Failed to create in-memory storage");
+        Store::new("", EngineType::InMemory, StorageProfile::Default).expect("Failed to create in-memory storage");
     storage
         .add_initial_state(serde_json::from_str(TEST_GENESIS).unwrap())
         .await
@@ -102,7 +102,7 @@ async fn encode_decode_node_record_with_forkid() {
     let addr = std::net::SocketAddr::from_str("127.0.0.1:30303").unwrap();
 
     let mut storage =
-        Store::new("", EngineType::InMemory).expect("Failed to create in-memory storage");
+        Store::new("", EngineType::InMemory, StorageProfile::Default).expect("Failed to create in-memory storage");
     storage
         .add_initial_state(serde_json::from_str(TEST_GENESIS).unwrap())
         .await

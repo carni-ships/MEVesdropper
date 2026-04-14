@@ -37,6 +37,41 @@ pub const DB_ETHREX_DEV_L1: &str = "dev_ethrex_l1";
 
 #[cfg(feature = "l2")]
 pub const DB_ETHREX_DEV_L2: &str = "dev_ethrex_l2";
+
+/// Sync source enum for CLI parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SyncSource {
+    /// Use P2P network for sync (default).
+    #[default]
+    P2P,
+    /// Use RPC endpoint for sync.
+    Rpc,
+}
+
+impl std::str::FromStr for SyncSource {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "p2p" => Ok(Self::P2P),
+            "rpc" => Ok(Self::Rpc),
+            _ => Err(format!(
+                "Invalid sync source '{}'. Valid options: p2p, rpc",
+                s
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for SyncSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SyncSource::P2P => write!(f, "p2p"),
+            SyncSource::Rpc => write!(f, "rpc"),
+        }
+    }
+}
+
 use ethrex_config::networks::Network;
 
 /// Computes the effective datadir by appending a network-specific suffix.
@@ -71,7 +106,7 @@ pub struct Options {
         long = "network",
         value_name = "GENESIS_FILE_PATH",
         help = "Receives a `Genesis` struct in json format. You can look at some example genesis files at `fixtures/genesis/*`.",
-        long_help = "Alternatively, the name of a known network can be provided instead to use its preset genesis file and include its preset bootnodes. The networks currently supported include sepolia, hoodi and mainnet. If not specified, defaults to mainnet.",
+        long_help = "Alternatively, the name of a known network can be provided instead to use its preset genesis file and include its preset bootnodes. The networks currently supported include sepolia, hoodi, berachain, bepolia, and mainnet. If not specified, defaults to mainnet.",
         help_heading = "Node options",
         env = "ETHREX_NETWORK",
         value_parser = clap::value_parser!(Network),
@@ -90,6 +125,16 @@ pub struct Options {
     )]
     pub datadir: PathBuf,
     #[arg(
+        long = "storage.profile",
+        default_value_t = ethrex_storage::StorageProfile::default(),
+        value_parser = clap::value_parser!(ethrex_storage::StorageProfile),
+        help = "RocksDB memory/performance profile: default, tiny, large",
+        long_help = "RocksDB memory tuning profile. Options: default (production, 4GB+ RAM), tiny (VPS, ~256MB RAM), large (high-performance, 16GB+ RAM).",
+        help_heading = "Node options",
+        env = "ETHREX_STORAGE_PROFILE"
+    )]
+    pub storage_profile: ethrex_storage::StorageProfile,
+    #[arg(
         long = "force",
         help = "Force remove the database",
         long_help = "Delete the database without confirmation.",
@@ -99,6 +144,84 @@ pub struct Options {
     pub force: bool,
     #[arg(long = "syncmode", default_value = "snap", value_name = "SYNC_MODE", value_parser = utils::parse_sync_mode, help = "The way in which the node will sync its state.", long_help = "Can be either \"full\" or \"snap\" with \"snap\" as default value.", help_heading = "P2P options", env = "ETHREX_SYNCMODE")]
     pub syncmode: SyncMode,
+    #[arg(
+        long = "sync.source",
+        default_value = "p2p",
+        value_parser = clap::value_parser!(SyncSource),
+        help = "Sync source: p2p (default) or rpc",
+        long_help = "Where to fetch blocks from for sync. Options: p2p (default, uses P2P network), rpc (fetches from public RPC endpoint).",
+        help_heading = "P2P options",
+        env = "ETHREX_SYNC_SOURCE"
+    )]
+    pub sync_source: SyncSource,
+    #[arg(
+        long = "sync.rpc.url",
+        default_value = "https://bepolia.rpc.berachain.com/",
+        help = "RPC endpoint URL for RPC sync mode",
+        long_help = "The JSON-RPC endpoint to fetch blocks from when using --sync.source=rpc",
+        help_heading = "P2P options",
+        env = "ETHREX_SYNC_RPC_URL"
+    )]
+    pub sync_rpc_url: String,
+    #[arg(
+        long = "sync.batch-size",
+        default_value = "10",
+        help = "Number of blocks to fetch per batch during RPC sync",
+        help_heading = "P2P options",
+        env = "ETHREX_SYNC_BATCH_SIZE"
+    )]
+    pub sync_batch_size: u64,
+    #[arg(
+        long = "sync.from-block",
+        default_value = "0",
+        help = "Block number to start syncing from (skip early blocks with gaps)",
+        help_heading = "P2P options",
+        env = "ETHREX_SYNC_FROM_BLOCK"
+    )]
+    pub sync_from_block: u64,
+    #[arg(
+        long = "sync.header-only",
+        default_value = "false",
+        action = ArgAction::SetTrue,
+        help = "Only sync block headers, skip transaction execution",
+        help_heading = "P2P options",
+        env = "ETHREX_SYNC_HEADER_ONLY"
+    )]
+    pub sync_header_only: bool,
+    #[arg(
+        long = "prune.enabled",
+        default_value = "false",
+        action = ArgAction::SetTrue,
+        help = "Enable block pruning to save disk space",
+        help_heading = "Storage options",
+        env = "ETHREX_PRUNE_ENABLED"
+    )]
+    pub prune_enabled: bool,
+    #[arg(
+        long = "prune.blocks",
+        default_value = "1000",
+        help = "Number of recent blocks to keep when pruning is enabled",
+        help_heading = "Storage options",
+        env = "ETHREX_PRUNE_BLOCKS"
+    )]
+    pub prune_blocks: u64,
+    #[arg(
+        long = "indexer.enabled",
+        default_value = "true",
+        action = ArgAction::SetTrue,
+        help = "Enable Berachain event indexing (only applies to Berachain networks)",
+        help_heading = "Indexer options",
+        env = "ETHREX_INDEXER_ENABLED"
+    )]
+    pub indexer_enabled: bool,
+    #[arg(
+        long = "indexer.api-port",
+        default_value = "8548",
+        help = "Port for the indexer HTTP API server",
+        help_heading = "Indexer options",
+        env = "ETHREX_INDEXER_API_PORT"
+    )]
+    pub indexer_api_port: u16,
     #[arg(
         long = "metrics.addr",
         value_name = "ADDRESS",
@@ -465,11 +588,21 @@ impl Default for Options {
             bootnodes: Default::default(),
             datadir: Default::default(),
             syncmode: Default::default(),
+            sync_source: Default::default(),
+            sync_rpc_url: "https://bepolia.rpc.berachain.com/".to_owned(),
+            sync_batch_size: 10,
+            sync_from_block: 0,
+            sync_header_only: false,
+            prune_enabled: false,
+            prune_blocks: 1000,
+            indexer_enabled: true,
+            indexer_api_port: 8548,
             metrics_addr: "0.0.0.0".to_owned(),
             metrics_port: Default::default(),
             metrics_enabled: Default::default(),
             dev: Default::default(),
             force: false,
+            storage_profile: Default::default(),
             mempool_max_size: Default::default(),
             tx_broadcasting_time_interval: Default::default(),
             target_peers: Default::default(),
@@ -797,7 +930,7 @@ pub async fn import_blocks(
     const MIN_FULL_BLOCKS: usize = 132;
     let start_time = Instant::now();
     init_datadir(datadir);
-    let store = init_store(datadir, genesis).await?;
+    let store = init_store(datadir, genesis, ethrex_storage::StorageProfile::Default).await?;
     let blockchain = init_blockchain(store.clone(), blockchain_opts);
     let path_metadata = metadata(path).expect("Failed to read path");
 
@@ -915,7 +1048,7 @@ pub async fn import_blocks_bench(
 ) -> Result<(), ChainError> {
     let start_time = Instant::now();
     init_datadir(datadir);
-    let store = init_store(datadir, genesis).await?;
+    let store = init_store(datadir, genesis, ethrex_storage::StorageProfile::Default).await?;
     let blockchain = init_blockchain(store.clone(), blockchain_opts);
     regenerate_head_state(&store, &blockchain).await.unwrap();
     let path_metadata = metadata(path).expect("Failed to read path");

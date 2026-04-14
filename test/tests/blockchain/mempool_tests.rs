@@ -16,12 +16,12 @@ use ethrex_common::types::{
 };
 use ethrex_common::{Address, Bytes, H160, H256, U256};
 use ethrex_storage::error::StoreError;
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 
 const MEMPOOL_MAX_SIZE_TEST: usize = 10_000;
 
 async fn setup_storage(config: ChainConfig, header: BlockHeader) -> Result<Store, StoreError> {
-    let mut store = Store::new("test", EngineType::InMemory)?;
+    let mut store = Store::new("test", EngineType::InMemory, StorageProfile::Default)?;
     let block_number = header.number;
     let block_hash = header.hash();
     store.add_block_header(block_hash, header).await?;

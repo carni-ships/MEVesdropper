@@ -12,7 +12,7 @@ use ethrex_common::{
     H160, H256,
     types::{Block, BlockHeader, DEFAULT_BUILDER_GAS_CEIL, ELASTICITY_MULTIPLIER},
 };
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 
 #[tokio::test]
 async fn test_small_to_long_reorg() {
@@ -319,7 +319,7 @@ async fn test_store() -> Store {
 
     // Build store with genesis
     let mut store =
-        Store::new("store.db", EngineType::InMemory).expect("Failed to build DB for testing");
+        Store::new("store.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to build DB for testing");
 
     store
         .add_initial_state(genesis)

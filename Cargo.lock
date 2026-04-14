@@ -1623,6 +1623,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "berachain-indexer"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "crc32fast",
+ "ethereum-types 0.15.1",
+ "ethrex-common",
+ "ethrex-rpc",
+ "hex",
+ "libsql",
+ "light-tx-gossip",
+ "reqwest",
+ "secp256k1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tiny-keccak",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber 0.3.22",
+]
+
+[[package]]
 name = "bincode"
 version = "1.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2413,7 +2437,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3774,6 +3798,7 @@ name = "ethrex"
 version = "9.0.0"
 dependencies = [
  "anyhow",
+ "axum 0.8.8",
  "bytes",
  "clap",
  "directories 5.0.1",
@@ -3797,8 +3822,10 @@ dependencies = [
  "ethrex-vm",
  "eyre",
  "hex",
+ "hex-literal 0.4.1",
  "itertools 0.14.0",
  "lazy_static",
+ "libsql",
  "local-ip-address",
  "pprof",
  "rand 0.8.5",
@@ -6609,6 +6636,30 @@ dependencies = [
  "libc",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "light-tx-gossip"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64 0.21.7",
+ "bytes",
+ "concat-kdf",
+ "ctr",
+ "ethrex-common",
+ "ethrex-crypto",
+ "ethrex-rlp",
+ "hex",
+ "hmac",
+ "rand 0.8.5",
+ "secp256k1",
+ "sha2",
+ "snap",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-test",
+ "tracing",
 ]
 
 [[package]]
@@ -13242,6 +13293,17 @@ dependencies = [
  "pin-project-lite",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "tokio-test"
+version = "0.4.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6d24790a10a7af737693a3e8f1d03faef7e6ca0cc99aae5066f533766de545"
+dependencies = [
+ "futures-core",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]

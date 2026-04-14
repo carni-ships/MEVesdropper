@@ -198,10 +198,15 @@ impl RLPxConnection {
         handler: Arc<dyn TransactionHandler>,
         secret_key: &SecretKey,
     ) -> Result<Self, Error> {
+        use tokio::time::{timeout, Duration};
+
         let addr = node.tcp_addr();
-        let stream = TcpStream::connect(addr).await.map_err(|e| {
-            Error::Connection(format!("Failed to connect to {}: {}", addr, e))
-        })?;
+
+        // Timeout the TCP connection after 5 seconds
+        let stream = timeout(Duration::from_secs(5), TcpStream::connect(addr))
+            .await
+            .map_err(|_| Error::Connection(format!("Connection timeout to {}", addr)))?
+            .map_err(|e| Error::Connection(format!("Failed to connect to {}: {}", addr, e)))?;
 
         let mut conn = Self {
             node: node.clone(),

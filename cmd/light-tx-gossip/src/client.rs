@@ -105,7 +105,9 @@ impl LightTxGossipClient {
         use crate::types::H256;
         let nodes = self.discv5.get_discovered_nodes().await?;
 
+        tracing::info!("Attempting to connect to {} bootnodes...", nodes.len());
         for node in nodes {
+            tracing::info!("Trying bootnode: {}", node.node_id());
             match RLPxConnection::connect(&node, self.handler.clone(), &self.secret_key).await {
                 Ok(mut conn) => {
                     // Send ETH Status message after connecting

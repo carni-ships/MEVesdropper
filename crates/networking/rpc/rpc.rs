@@ -70,7 +70,7 @@ use ethrex_p2p::peer_handler::PeerHandler;
 use ethrex_p2p::sync_manager::SyncManager;
 use ethrex_p2p::types::Node;
 use ethrex_p2p::types::NodeRecord;
-use ethrex_storage::Store;
+use ethrex_storage::{Store, StorageProfile};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -960,7 +960,7 @@ mod tests {
         types::{BlockHeader, ChainConfig, Genesis},
     };
     use ethrex_crypto::keccak::keccak_hash;
-    use ethrex_storage::{EngineType, Store};
+    use ethrex_storage::{EngineType, Store, StorageProfile};
     use std::io::BufReader;
     use std::str::FromStr;
     use std::{fs::File, path::Path};
@@ -976,7 +976,7 @@ mod tests {
         let body = r#"{"jsonrpc":"2.0", "method":"admin_nodeInfo", "params":[], "id":1}"#;
         let request: RpcRequest = serde_json::from_str(body).unwrap();
         let mut storage =
-            Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+            Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
         storage
             .set_chain_config(&example_chain_config())
             .await
@@ -1074,7 +1074,7 @@ mod tests {
         let request: RpcRequest = serde_json::from_str(body).unwrap();
         // Setup initial storage
         let mut storage =
-            Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+            Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
         let genesis = read_execution_api_genesis_file();
         storage
             .add_initial_state(genesis)
@@ -1127,7 +1127,7 @@ mod tests {
         let body = r#"{"jsonrpc":"2.0", "method":"admin_nodeInfo", "params":[], "id":1}"#;
         let request: RpcRequest = serde_json::from_str(body).unwrap();
         let mut storage =
-            Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+            Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
         let mut config = example_chain_config();
         config.terminal_total_difficulty = Some(mainnet_ttd);
         storage.set_chain_config(&config).await.unwrap();
@@ -1153,7 +1153,7 @@ mod tests {
         let request: RpcRequest = serde_json::from_str(body).expect("serde serialization failed");
         // Setup initial storage
         let mut storage =
-            Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+            Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
         storage
             .set_chain_config(&example_chain_config())
             .await

@@ -14,7 +14,7 @@ use ethrex_common::{
     },
 };
 use ethrex_l2_rpc::signer::{LocalSigner, Signable, Signer};
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 use secp256k1::SecretKey;
 use tokio_util::sync::CancellationToken;
 
@@ -55,7 +55,7 @@ async fn setup_store(sender: Address) -> (Store, u64) {
     );
 
     let mut store =
-        Store::new("store.db", EngineType::InMemory).expect("Failed to build DB for testing");
+        Store::new("store.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to build DB for testing");
 
     store
         .add_initial_state(genesis)

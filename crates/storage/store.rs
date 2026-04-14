@@ -229,6 +229,47 @@ pub enum EngineType {
     RocksDB,
 }
 
+/// Memory/performance profile for RocksDB storage.
+///
+/// Controls block cache size, write buffers, and background thread counts
+/// to fit different deployment environments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StorageProfile {
+    /// Default profile for production servers with ample RAM.
+    #[default]
+    Default,
+    /// Tuned for small VPS or memory-constrained environments (~256MB–1GB RAM target).
+    Tiny,
+    /// High-performance profile for machines with >16GB RAM.
+    Large,
+}
+
+impl std::fmt::Display for StorageProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StorageProfile::Default => write!(f, "default"),
+            StorageProfile::Tiny => write!(f, "tiny"),
+            StorageProfile::Large => write!(f, "large"),
+        }
+    }
+}
+
+impl std::str::FromStr for StorageProfile {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "default" => Ok(Self::Default),
+            "tiny" => Ok(Self::Tiny),
+            "large" => Ok(Self::Large),
+            _ => Err(format!(
+                "Invalid storage profile '{}'. Valid options: default, tiny, large",
+                s
+            )),
+        }
+    }
+}
+
 /// Batch of updates to apply to the store atomically.
 ///
 /// Used during block execution to collect all state changes before
@@ -1457,7 +1498,11 @@ impl Store {
         Ok(())
     }
 
-    pub fn new(path: impl AsRef<Path>, engine_type: EngineType) -> Result<Self, StoreError> {
+    pub fn new(
+        path: impl AsRef<Path>,
+        engine_type: EngineType,
+        profile: StorageProfile,
+    ) -> Result<Self, StoreError> {
         // Ignore unused variable warning when compiling without DB features
         let db_path = path.as_ref().to_path_buf();
 
@@ -1469,7 +1514,7 @@ impl Store {
         match engine_type {
             #[cfg(feature = "rocksdb")]
             EngineType::RocksDB => {
-                let backend = Arc::new(RocksDBBackend::open(path)?);
+                let backend = Arc::new(RocksDBBackend::open(path, profile)?);
                 Self::from_backend(backend, db_path, DB_COMMIT_THRESHOLD)
             }
             EngineType::InMemory => {
@@ -1592,7 +1637,7 @@ impl Store {
         let reader = std::io::BufReader::new(file);
         let genesis: Genesis = serde_json::from_reader(reader)
             .map_err(|e| StoreError::Custom(format!("Failed to deserialize genesis file: {e}")))?;
-        let mut store = Self::new(store_path, engine_type)?;
+        let mut store = Self::new(store_path, engine_type, StorageProfile::Default)?;
         store.add_initial_state(genesis).await?;
         Ok(store)
     }
@@ -3445,7 +3490,7 @@ pub fn read_chain_id_from_db(path: &Path) -> Option<u64> {
     }
     #[cfg(feature = "rocksdb")]
     {
-        let backend = RocksDBBackend::open(path).ok()?;
+        let backend = RocksDBBackend::open(path, StorageProfile::Default).ok()?;
         let read = backend.begin_read().ok()?;
         let key = chain_data_key(ChainDataIndex::ChainConfig);
         let bytes = read.get(CHAIN_DATA, &key).ok()??;

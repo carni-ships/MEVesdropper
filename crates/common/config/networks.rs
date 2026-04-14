@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 const MAINNET_BOOTNODES: &str = include_str!("../../../cmd/ethrex/networks/mainnet/bootnodes.json");
 const SEPOLIA_BOOTNODES: &str = include_str!("../../../cmd/ethrex/networks/sepolia/bootnodes.json");
 const HOODI_BOOTNODES: &str = include_str!("../../../cmd/ethrex/networks/hoodi/bootnodes.json");
+const BERACHAIN_MAINNET_BOOTNODES: &str =
+    include_str!("../../../cmd/ethrex/networks/berachain/bootnodes.json");
+const BERACHAIN_BEPOILIA_BOOTNODES: &str =
+    include_str!("../../../cmd/ethrex/networks/bepolia/bootnodes.json");
 
 pub const MAINNET_GENESIS_CONTENTS: &str =
     include_str!("../../../cmd/ethrex/networks/mainnet/genesis.json");
@@ -18,6 +22,10 @@ pub const HOODI_GENESIS_CONTENTS: &str =
     include_str!("../../../cmd/ethrex/networks/hoodi/genesis.json");
 pub const SEPOLIA_GENESIS_CONTENTS: &str =
     include_str!("../../../cmd/ethrex/networks/sepolia/genesis.json");
+pub const BERACHAIN_MAINNET_GENESIS_CONTENTS: &str =
+    include_str!("../../../cmd/ethrex/networks/berachain/genesis.json");
+pub const BERACHAIN_BEPOILIA_GENESIS_CONTENTS: &str =
+    include_str!("../../../cmd/ethrex/networks/bepolia/genesis.json");
 pub const LOCAL_DEVNET_GENESIS_CONTENTS: &str = include_str!("../../../fixtures/genesis/l1.json");
 pub const LOCAL_DEVNETL2_GENESIS_CONTENTS: &str = include_str!("../../../fixtures/genesis/l2.json");
 
@@ -27,6 +35,8 @@ pub const LOCAL_DEVNET_PRIVATE_KEYS: &str =
 pub const MAINNET_CHAIN_ID: u64 = 0x1;
 pub const HOODI_CHAIN_ID: u64 = 0x88bb0;
 pub const SEPOLIA_CHAIN_ID: u64 = 0xAA36A7;
+pub const BERACHAIN_MAINNET_CHAIN_ID: u64 = 80094;
+pub const BERACHAIN_BEPOILIA_CHAIN_ID: u64 = 80069;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Network {
@@ -43,6 +53,8 @@ pub enum PublicNetwork {
     Hoodi,
     Sepolia,
     Mainnet,
+    BerachainMainnet,
+    BerachainBepolia,
 }
 
 impl From<&str> for Network {
@@ -51,6 +63,12 @@ impl From<&str> for Network {
             "hoodi" => Network::PublicNetwork(PublicNetwork::Hoodi),
             "mainnet" => Network::PublicNetwork(PublicNetwork::Mainnet),
             "sepolia" => Network::PublicNetwork(PublicNetwork::Sepolia),
+            "berachain" | "berachain-mainnet" => {
+                Network::PublicNetwork(PublicNetwork::BerachainMainnet)
+            }
+            "bepolia" | "berachain-bepolia" => {
+                Network::PublicNetwork(PublicNetwork::BerachainBepolia)
+            }
             // Note that we don't allow to manually specify the local devnet genesis
             s => Network::GenesisPath(PathBuf::from(s)),
         }
@@ -65,6 +83,12 @@ impl TryFrom<u64> for Network {
             MAINNET_CHAIN_ID => Ok(Network::PublicNetwork(PublicNetwork::Mainnet)),
             SEPOLIA_CHAIN_ID => Ok(Network::PublicNetwork(PublicNetwork::Sepolia)),
             HOODI_CHAIN_ID => Ok(Network::PublicNetwork(PublicNetwork::Hoodi)),
+            BERACHAIN_MAINNET_CHAIN_ID => {
+                Ok(Network::PublicNetwork(PublicNetwork::BerachainMainnet))
+            }
+            BERACHAIN_BEPOILIA_CHAIN_ID => {
+                Ok(Network::PublicNetwork(PublicNetwork::BerachainBepolia))
+            }
             _ => Err(format!("Unknown chain ID: {}", value)),
         }
     }
@@ -88,6 +112,8 @@ impl fmt::Display for Network {
             Network::PublicNetwork(PublicNetwork::Hoodi) => write!(f, "hoodi"),
             Network::PublicNetwork(PublicNetwork::Mainnet) => write!(f, "mainnet"),
             Network::PublicNetwork(PublicNetwork::Sepolia) => write!(f, "sepolia"),
+            Network::PublicNetwork(PublicNetwork::BerachainMainnet) => write!(f, "berachain"),
+            Network::PublicNetwork(PublicNetwork::BerachainBepolia) => write!(f, "bepolia"),
             Network::LocalDevnet => write!(f, "local-devnet"),
             Network::LocalDevnetL2 => write!(f, "local-devnet-l2"),
             Network::L2Chain(chain_id) => write!(f, "l2-chain-{}", chain_id),
@@ -128,6 +154,10 @@ impl Network {
             Network::PublicNetwork(PublicNetwork::Mainnet) => Some("mainnet".to_owned()),
             Network::PublicNetwork(PublicNetwork::Hoodi) => Some("hoodi".to_owned()),
             Network::PublicNetwork(PublicNetwork::Sepolia) => Some("sepolia".to_owned()),
+            Network::PublicNetwork(PublicNetwork::BerachainMainnet) => {
+                Some("berachain".to_owned())
+            }
+            Network::PublicNetwork(PublicNetwork::BerachainBepolia) => Some("bepolia".to_owned()),
             Network::LocalDevnet => None,
             Network::LocalDevnetL2 => None,
             Network::L2Chain(chain_id) => Some(format!("chain-{chain_id}")),
@@ -144,10 +174,12 @@ impl Network {
         // Explicit list derived from PublicNetwork variants + dev mode.
         // Update this when adding new PublicNetwork variants.
         &[
-            "mainnet", // PublicNetwork::Mainnet
-            "hoodi",   // PublicNetwork::Hoodi
-            "sepolia", // PublicNetwork::Sepolia
-            "dev",     // dev mode
+            "mainnet",   // PublicNetwork::Mainnet
+            "hoodi",     // PublicNetwork::Hoodi
+            "sepolia",   // PublicNetwork::Sepolia
+            "berachain", // PublicNetwork::BerachainMainnet
+            "bepolia",   // PublicNetwork::BerachainBepolia
+            "dev",       // dev mode
         ]
     }
 
@@ -156,6 +188,8 @@ impl Network {
             Network::PublicNetwork(PublicNetwork::Hoodi) => HOODI_BOOTNODES,
             Network::PublicNetwork(PublicNetwork::Mainnet) => MAINNET_BOOTNODES,
             Network::PublicNetwork(PublicNetwork::Sepolia) => SEPOLIA_BOOTNODES,
+            Network::PublicNetwork(PublicNetwork::BerachainMainnet) => BERACHAIN_MAINNET_BOOTNODES,
+            Network::PublicNetwork(PublicNetwork::BerachainBepolia) => BERACHAIN_BEPOILIA_BOOTNODES,
             _ => return vec![],
         };
         serde_json::from_str(bootnodes).expect("bootnodes file should be valid JSON")
@@ -167,6 +201,8 @@ fn get_genesis_contents(network: PublicNetwork) -> &'static str {
         PublicNetwork::Hoodi => HOODI_GENESIS_CONTENTS,
         PublicNetwork::Mainnet => MAINNET_GENESIS_CONTENTS,
         PublicNetwork::Sepolia => SEPOLIA_GENESIS_CONTENTS,
+        PublicNetwork::BerachainMainnet => BERACHAIN_MAINNET_GENESIS_CONTENTS,
+        PublicNetwork::BerachainBepolia => BERACHAIN_BEPOILIA_GENESIS_CONTENTS,
     }
 }
 
@@ -224,6 +260,14 @@ mod tests {
             Network::PublicNetwork(PublicNetwork::Sepolia).datadir_suffix(),
             Some("sepolia".into())
         );
+        assert_eq!(
+            Network::PublicNetwork(PublicNetwork::BerachainMainnet).datadir_suffix(),
+            Some("berachain".into())
+        );
+        assert_eq!(
+            Network::PublicNetwork(PublicNetwork::BerachainBepolia).datadir_suffix(),
+            Some("bepolia".into())
+        );
     }
 
     #[test]
@@ -249,6 +293,8 @@ mod tests {
             Network::PublicNetwork(PublicNetwork::Mainnet),
             Network::PublicNetwork(PublicNetwork::Hoodi),
             Network::PublicNetwork(PublicNetwork::Sepolia),
+            Network::PublicNetwork(PublicNetwork::BerachainMainnet),
+            Network::PublicNetwork(PublicNetwork::BerachainBepolia),
         ];
         for net in &networks {
             let suffix = net
@@ -271,5 +317,7 @@ mod tests {
         Network::PublicNetwork(PublicNetwork::Hoodi).get_bootnodes();
         Network::PublicNetwork(PublicNetwork::Mainnet).get_bootnodes();
         Network::PublicNetwork(PublicNetwork::Sepolia).get_bootnodes();
+        Network::PublicNetwork(PublicNetwork::BerachainMainnet).get_bootnodes();
+        Network::PublicNetwork(PublicNetwork::BerachainBepolia).get_bootnodes();
     }
 }

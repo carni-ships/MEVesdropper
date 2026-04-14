@@ -2,7 +2,7 @@ use ethrex_rpc::engine::client_version::{ClientVersionV1, GetClientVersionV1Requ
 use ethrex_rpc::rpc::{ClientVersion, RpcHandler};
 use ethrex_rpc::test_utils::default_context_with_storage;
 use ethrex_rpc::utils::RpcRequest;
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 
 #[tokio::test]
 async fn test_get_client_version_v1() {
@@ -21,7 +21,7 @@ async fn test_get_client_version_v1() {
     let request: RpcRequest = serde_json::from_str(body).unwrap();
 
     // Setup storage
-    let storage = Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+    let storage = Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
 
     // Process request
     let context = default_context_with_storage(storage).await;
@@ -93,7 +93,7 @@ async fn test_client_version_v1_accepts_unknown_client_codes() {
     }"#;
     let request: RpcRequest = serde_json::from_str(body).unwrap();
 
-    let storage = Store::new("temp.db", EngineType::InMemory).expect("Failed to create test DB");
+    let storage = Store::new("temp.db", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test DB");
     let context = default_context_with_storage(storage).await;
     let result = GetClientVersionV1Request::call(&request, context).await;
 

@@ -49,7 +49,7 @@ use ethrex_rpc::{
     types::block_identifier::{BlockIdentifier, BlockTag},
 };
 use ethrex_storage::EngineType;
-use ethrex_storage::Store;
+use ethrex_storage::{Store, StorageProfile};
 use ethrex_storage_rollup::StoreRollup;
 use ethrex_vm::BlockExecutionResult;
 use rand::Rng;
@@ -1273,7 +1273,7 @@ impl L1Committer {
         }
 
         let checkpoint_store = {
-            let mut checkpoint_store_inner = Store::new(path, engine_type)?;
+            let mut checkpoint_store_inner = Store::new(path, engine_type, StorageProfile::Default)?;
 
             checkpoint_store_inner.add_initial_state(genesis).await?;
 

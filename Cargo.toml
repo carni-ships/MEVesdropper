@@ -2,6 +2,8 @@
 members = [
   "benches",
   "cmd/ethrex",
+  "cmd/light-indexer",
+  "cmd/light-tx-gossip",
   "crates/blockchain",
   "crates/blockchain/dev",
   "crates/common",

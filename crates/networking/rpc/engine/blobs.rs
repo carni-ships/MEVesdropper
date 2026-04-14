@@ -190,7 +190,7 @@ mod tests {
             kzg_commitment_to_versioned_hash,
         },
     };
-    use ethrex_storage::{EngineType, Store};
+    use ethrex_storage::{EngineType, Store, StorageProfile};
 
     fn sample_bundle(count: usize) -> (BlobsBundle, Vec<H256>) {
         let blobs = vec![[1u8; BYTES_PER_BLOB]; count];
@@ -234,7 +234,7 @@ mod tests {
 
     async fn context_with_chain_config(osaka_active: bool) -> RpcApiContext {
         let mut storage =
-            Store::new("test-blobs", EngineType::InMemory).expect("Failed to create test store");
+            Store::new("test-blobs", EngineType::InMemory, StorageProfile::Default).expect("Failed to create test store");
         storage
             .set_chain_config(&chain_config(osaka_active))
             .await

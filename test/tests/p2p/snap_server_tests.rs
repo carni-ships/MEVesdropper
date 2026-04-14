@@ -10,7 +10,7 @@ use ethrex_crypto::NativeCrypto;
 use ethrex_p2p::rlpx::snap::GetAccountRange;
 use ethrex_p2p::snap::{SnapError, process_account_range_request};
 use ethrex_rlp::{decode::RLPDecode, encode::RLPEncode};
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 use ethrex_trie::EMPTY_TRIE_HASH;
 
 use lazy_static::lazy_static;
@@ -812,7 +812,7 @@ fn setup_initial_state() -> Result<(Store, H256), SnapError> {
     ];
 
     // Create a store and load it up with the accounts
-    let store = Store::new("null", EngineType::InMemory).unwrap();
+    let store = Store::new("null", EngineType::InMemory, StorageProfile::Default).unwrap();
     let mut state_trie = store.open_direct_state_trie(*EMPTY_TRIE_HASH)?;
     for (address, account) in accounts {
         let hashed_address = H256::from_str(address).unwrap().as_bytes().to_vec();

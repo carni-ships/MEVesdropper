@@ -3,7 +3,7 @@ use ethrex_common::H256;
 use ethrex_p2p::discv5::{messages::PongMessage, server::DiscoveryServer, session::Session};
 use ethrex_p2p::peer_table::{PeerTable, PeerTableServer, PeerTableServerProtocol as _};
 use ethrex_p2p::types::{Node, NodeRecord};
-use ethrex_storage::{EngineType, Store};
+use ethrex_storage::{EngineType, StorageProfile, Store};
 use rand::{SeedableRng, rngs::StdRng};
 use rustc_hash::FxHashSet;
 use secp256k1::SecretKey;
@@ -23,7 +23,7 @@ async fn test_server(peer_table: Option<PeerTable>) -> DiscoveryServer {
     let peer_table = peer_table.unwrap_or_else(|| {
         PeerTableServer::spawn(
             10,
-            Store::new("", EngineType::InMemory).expect("Failed to create store"),
+            Store::new("", EngineType::InMemory, StorageProfile::Default).expect("Failed to create store"),
         )
     });
     DiscoveryServer::new_for_test(
@@ -156,7 +156,7 @@ async fn test_enr_update_request_on_pong() {
 
     let peer_table = PeerTableServer::spawn(
         10,
-        Store::new("", EngineType::InMemory).expect("Failed to create store"),
+        Store::new("", EngineType::InMemory, StorageProfile::Default).expect("Failed to create store"),
     );
 
     peer_table

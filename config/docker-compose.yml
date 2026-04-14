@@ -1,0 +1,75 @@
+# Berachain Light Node - Docker Compose
+#
+# Runs:
+#   - ethrex (event indexer API on :8548)
+#   - helios (state API on :8545)
+#   - nginx (unified entry on :8544)
+#
+# Usage:
+#   docker compose -f config/docker-compose.yml up -d
+#
+# Or run manually:
+#   ./config/start.sh
+
+version: "3.8"
+
+services:
+  # Berachain Event Indexer (Ethrex)
+  ethrex:
+    build:
+      context: .
+      dockerfile: Dockerfile.light
+    container_name: berachain-ethrex
+    ports:
+      - "8548:8548"
+    volumes:
+      - ethrex_data:/data
+    environment:
+      - ETHREX_SYNC_SOURCE=rpc
+      - ETHREX_NETWORK=bepolia
+      - ETHREX_STORAGE_PROFILE=tiny
+      - ETHREX_INDEXER_ENABLED=true
+      - ETHREX_INDEXER_API_PORT=8548
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8548/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Helios Light Client (State API)
+  # Note: Helios doesn't have a standard Docker image, so we provide
+  # a simple one. Replace with official helios image when available.
+  helios:
+    image: ghcr.io/a16z/helios:latest
+    container_name: berachain-helios
+    ports:
+      - "8545:8545"
+    environment:
+      - RPC_URL=https://rpc.berachain.com
+      - CHECKPOINT_URL=https://checkpoint.berachain.com
+      - PORT=8545
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8545/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: berachain-nginx
+    ports:
+      - "8544:8544"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      ethrex:
+        condition: service_healthy
+      helios:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ethrex_data:

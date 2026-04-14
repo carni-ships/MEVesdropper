@@ -26,23 +26,21 @@ use tracing::{debug, error, info, warn};
 
 use ethrex_common::types::ForkId;
 
-/// Compute the proper ForkId for Berachain Bepolia testnet
-/// For bepolia at current time (April 2026), all forks are passed so fork_next = 0
+/// Compute the proper ForkId for Berachain chain
+/// For chains at current time (April 2026), all forks are passed so fork_next = 0
 ///
 /// Note: Full ForkId computation requires parsing the genesis block header to get
 /// genesis_hash. For now, we use a simplified approach based on chain_id and
 /// fork timestamps. In production, this should be computed properly using
 /// ForkId::new() with the actual genesis header.
 #[allow(dead_code)]
-fn compute_bepolia_fork_id() -> Result<ForkId, String> {
+fn compute_fork_id(chain_id: u64, prague_time: u64) -> Result<ForkId, String> {
     use ethereum_types::H32;
     use crc32fast::Hasher;
 
-    // Bepolia chain config - these are known values
-    let chain_id: u64 = 80069;
+    // All forks are passed (April 2026)
     let shanghai_time: Option<u64> = Some(0);    // Already active
     let cancun_time: Option<u64> = Some(0);     // Already active
-    let prague_time: Option<u64> = Some(1746633600); // June 7, 2025 - already passed
 
     let current_timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -61,10 +59,8 @@ fn compute_bepolia_fork_id() -> Result<ForkId, String> {
             fork_timestamps.push(t);
         }
     }
-    if let Some(t) = prague_time {
-        if t <= current_timestamp {
-            fork_timestamps.push(t);
-        }
+    if prague_time <= current_timestamp {
+        fork_timestamps.push(prague_time);
     }
 
     // Compute fork_hash from chain_id and fork timestamps
@@ -400,16 +396,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 secp256k1::SecretKey::new(&mut secp256k1::rand::thread_rng())
             };
 
-            // Create P2P client with bepolia config
-            let mut config = ClientConfig::bepolia(secret_key);
+            // Create P2P client with mainnet config
+            let mut config = ClientConfig::berachain(secret_key);
             let pools = watcher.pools.clone();
 
-            // Compute proper ForkId for bepolia
+            // Mainnet chain config
+            const MAINNET_CHAIN_ID: u64 = 80094;
+            const MAINNET_PRAGUE_TIME: u64 = 1749056400; // July 4, 2025
+
+            // Compute proper ForkId for mainnet
             // ForkId = CRC32(genesis_hash || all fork timestamps up to head)
-            // For bepolia at current time, all forks are passed so fork_next = 0
-            match compute_bepolia_fork_id() {
+            // For mainnet at current time, all forks are passed so fork_next = 0
+            match compute_fork_id(MAINNET_CHAIN_ID, MAINNET_PRAGUE_TIME) {
                 Ok(fork_id) => {
-                    info!("Computed ForkId for bepolia: {}", fork_id);
+                    info!("Computed ForkId for mainnet: {}", fork_id);
                     config.set_fork_id(fork_id);
                 }
                 Err(e) => {
@@ -444,11 +444,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         // Initial sync
         let mut current_block = watcher.sync_to_latest()
+            .await
             .map_err(|e| format!("Failed to sync: {}", e))?;
         info!("Current block: {}", current_block);
 
         // Initial fetch of all pool states
         let updated = watcher.refresh_all_pools()
+            .await
             .map_err(|e| format!("Failed to refresh pools: {}", e))?;
         info!("Fetched state for {} pools", updated);
 
@@ -470,17 +472,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Main watch loop
         info!("Starting watch loop (Ctrl+C to exit)...");
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(args.watch_interval_ms));
+            tokio::time::sleep(tokio::time::Duration::from_millis(args.watch_interval_ms)).await;
 
             // Check for new blocks
-            match watcher.sync_to_latest() {
+            match watcher.sync_to_latest().await {
                 Ok(new_block) => {
                     if new_block > current_block {
                         let from_block = current_block + 1;
                         let to_block = new_block;
 
                         // Event-driven: find pools that had swaps since last check
-                        match watcher.get_pools_with_swaps(from_block, to_block) {
+                        match watcher.get_pools_with_swaps(from_block, to_block).await {
                             Ok(touched_pools) => {
                                 if touched_pools.is_empty() {
                                     debug!("No pools touched in blocks {}-{}", from_block, to_block);
@@ -490,7 +492,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     // Only update the touched pools
                                     let mut updated = 0;
                                     for pool_addr in &touched_pools {
-                                        if watcher.update_pool_state(pool_addr).is_ok() {
+                                        if watcher.update_pool_state(pool_addr).await.is_ok() {
                                             updated += 1;
                                         }
                                     }
@@ -502,7 +504,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Err(e) => {
                                 warn!("Failed to query swap events: {}, falling back to full refresh", e);
                                 // Fallback to refreshing all pools
-                                if let Ok(updated) = watcher.refresh_all_pools() {
+                                if let Ok(updated) = watcher.refresh_all_pools().await {
                                     if updated > 0 {
                                         info!("Updated {} pools at block {} (fallback)", updated, new_block);
                                     }

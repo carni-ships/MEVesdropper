@@ -90,8 +90,12 @@ impl EthClient {
         maximum_allowed_max_fee_per_gas: Option<u64>,
         maximum_allowed_max_fee_per_blob_gas: Option<u64>,
     ) -> Result<Self, EthClientError> {
+        let client = Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(EthClientError::ReqwestError)?;
         Ok(Self {
-            client: Client::new(),
+            client,
             urls,
             max_number_of_retries,
             backoff_factor,

@@ -158,22 +158,28 @@ impl DexWatcher {
 
     /// Get current verified block number from beacon API
     /// Falls back to execution RPC if beacon API is unavailable
-    pub fn get_beacon_block(&self) -> Result<u64, String> {
+    pub async fn get_beacon_block(&self) -> Result<u64, String> {
         // Try beacon API first
         let url = format!("{}/eth/v1/beacon/blocks/finalized", self.beacon_api_url);
-        if let Ok(response) = fetch_json::<BeaconBlockResponse>(&url) {
+        if let Ok(response) = fetch_json::<BeaconBlockResponse>(&url).await {
             return u64::from_str_radix(
                 response.data.message.body.block_number.trim_start_matches("0x"),
                 16
             ).map_err(|e| format!("Failed to parse block number: {}", e));
         }
 
-        // Fallback to execution RPC
-        self.http_client.get_block_number()
+        // Fallback to execution RPC (wrap in spawn_blocking since it's blocking)
+        let rpc_url = self.http_client.url().to_string();
+        tokio::task::spawn_blocking(move || {
+            let client = crate::http_client::HttpClient::new(&rpc_url)?;
+            client.get_block_number()
+        })
+        .await
+        .map_err(|e| format!("Join error: {}", e))?
     }
 
     /// Fetch verified state root for a block
-    pub fn get_state_root(&self, block_number: u64) -> Result<String, String> {
+    pub async fn get_state_root(&self, block_number: u64) -> Result<String, String> {
         let url = format!(
             "{}/eth/v2/beacon/blocks/0x{:x}",
             self.beacon_api_url,
@@ -181,6 +187,7 @@ impl DexWatcher {
         );
 
         let response: BeaconBlockV2Response = fetch_json(&url)
+            .await
             .map_err(|e| format!("Failed to get block {}: {}", block_number, e))?;
 
         Ok(response.data.message.body.state_root)
@@ -188,13 +195,21 @@ impl DexWatcher {
 
     /// Get pool addresses that had Swap events in a block range
     /// This enables event-driven updates instead of polling all pools
-    pub fn get_pools_with_swaps(&self, from_block: u64, to_block: u64) -> Result<Vec<String>, String> {
+    pub async fn get_pools_with_swaps(&self, from_block: u64, to_block: u64) -> Result<Vec<String>, String> {
         let mut touched_pools = Vec::new();
 
         for (address, _) in &self.pools {
-            // Query logs for Swap events on this pool
-            let logs = self.http_client
-                .get_logs(from_block, to_block, address, vec![self.swap_topic0.clone()])?;
+            // Query logs for Swap events on this pool (wrap in spawn_blocking)
+            let rpc_url = self.http_client.url().to_string();
+            let swap_topic = self.swap_topic0.clone();
+            let addr = address.clone();
+
+            let logs = tokio::task::spawn_blocking(move || {
+                let client = crate::http_client::HttpClient::new(&rpc_url)?;
+                client.get_logs(from_block, to_block, &addr, vec![swap_topic])
+            })
+            .await
+            .map_err(|e| format!("Join error: {}", e))??;
 
             if !logs.is_empty() {
                 touched_pools.push(address.clone());
@@ -207,13 +222,20 @@ impl DexWatcher {
     }
 
     /// Fetch pool state using eth_getProof (trustless)
-    pub fn fetch_pool_state(&self, pool_address: &str) -> Result<PoolState, String> {
+    pub async fn fetch_pool_state(&self, pool_address: &str) -> Result<PoolState, String> {
         let pool = self.pools.get(&pool_address.to_lowercase())
             .ok_or_else(|| format!("Pool {} not registered", pool_address))?;
 
-        // Fetch proofs for all storage slots
+        // Fetch proofs for all storage slots (wrap in spawn_blocking since it's blocking)
         let slots: Vec<String> = pool.storage_slots();
-        let proof = self.http_client.get_proof(pool_address, &slots)?;
+        let rpc_url = self.http_client.url().to_string();
+        let pool_addr = pool_address.to_string();
+        let proof = tokio::task::spawn_blocking(move || {
+            let client = crate::http_client::HttpClient::new(&rpc_url)?;
+            client.get_proof(&pool_addr, &slots)
+        })
+        .await
+        .map_err(|e| format!("Join error: {}", e))??;
 
         // Decode the proof response
         let mut state = PoolState {
@@ -253,8 +275,8 @@ impl DexWatcher {
     }
 
     /// Update cached state for a pool
-    pub fn update_pool_state(&mut self, pool_address: &str) -> Result<(), String> {
-        let state = self.fetch_pool_state(pool_address)?;
+    pub async fn update_pool_state(&mut self, pool_address: &str) -> Result<(), String> {
+        let state = self.fetch_pool_state(pool_address).await?;
         let block = self.get_current_block();
 
         let mut cache = self.state_cache.write()
@@ -288,12 +310,12 @@ impl DexWatcher {
     }
 
     /// Refresh all watched pools
-    pub fn refresh_all_pools(&mut self) -> Result<usize, String> {
+    pub async fn refresh_all_pools(&mut self) -> Result<usize, String> {
         let mut updated = 0;
         // Collect addresses first to avoid borrow issues
         let addresses: Vec<String> = self.pools.keys().cloned().collect();
         for pool_address in addresses {
-            if let Err(e) = self.update_pool_state(&pool_address) {
+            if let Err(e) = self.update_pool_state(&pool_address).await {
                 warn!("Failed to update pool {}: {}", pool_address, e);
             } else {
                 updated += 1;
@@ -319,8 +341,8 @@ impl DexWatcher {
     }
 
     /// Sync to latest block
-    pub fn sync_to_latest(&mut self) -> Result<u64, String> {
-        let block = self.get_beacon_block()?;
+    pub async fn sync_to_latest(&mut self) -> Result<u64, String> {
+        let block = self.get_beacon_block().await?;
         *self.current_block.write().map_err(|_| "Lock error")? = block;
         Ok(block)
     }
@@ -343,26 +365,26 @@ impl U256 {
     }
 }
 
-/// Fetch JSON from a URL using blocking reqwest
-fn fetch_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
-    use std::io::Read;
-
-    let client = reqwest::blocking::Client::builder()
+/// Fetch JSON from a URL using async reqwest
+async fn fetch_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| format!("Failed to create client: {}", e))?;
 
-    let mut response = client.get(url)
+    let response = client.get(url)
         .header("Accept", "application/json")
         .send()
+        .await
         .map_err(|e| format!("Request failed: {}", e))?;
 
     if !response.status().is_success() {
         return Err(format!("HTTP error: {}", response.status()));
     }
 
-    let mut body = String::new();
-    response.read_to_string(&mut body)
+    let body = response
+        .text()
+        .await
         .map_err(|e| format!("Failed to read response: {}", e))?;
 
     serde_json::from_str(&body)

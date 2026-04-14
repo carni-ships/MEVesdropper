@@ -10,22 +10,22 @@ use ethrex_common::{
     utils::keccak,
 };
 use ethrex_rlp::{decode::RLPDecode, encode::RLPEncode};
-use ethrex_storage::{EngineType, Store, error::StoreError};
+use ethrex_storage::{EngineType, StorageProfile, Store, error::StoreError};
 use std::{fs, str::FromStr};
 
 #[tokio::test]
 async fn test_in_memory_store() {
-    test_store_suite(EngineType::InMemory).await;
+    test_store_suite(EngineType::InMemory, StorageProfile::Default).await;
 }
 
 #[cfg(feature = "rocksdb")]
 #[tokio::test]
 async fn test_rocksdb_store() {
-    test_store_suite(EngineType::RocksDB).await;
+    test_store_suite(EngineType::RocksDB, StorageProfile::Default).await;
 }
 
 // Creates an empty store, runs the test and then removes the store (if needed)
-async fn run_test<F, Fut>(test_func: F, engine_type: EngineType)
+async fn run_test<F, Fut>(test_func: F, engine_type: EngineType, profile: StorageProfile)
 where
     F: FnOnce(Store) -> Fut,
     Fut: std::future::Future<Output = ()>,
@@ -37,7 +37,7 @@ where
         remove_test_dbs(&path);
     };
     // Build a new store
-    let store = Store::new(&path, engine_type).expect("Failed to create test db");
+    let store = Store::new(&path, engine_type, profile).expect("Failed to create test db");
     // Run the test
     test_func(store).await;
     // Remove store (if needed)
@@ -46,16 +46,16 @@ where
     };
 }
 
-async fn test_store_suite(engine_type: EngineType) {
-    run_test(test_store_block, engine_type).await;
-    run_test(test_store_block_number, engine_type).await;
-    run_test(test_store_block_receipt, engine_type).await;
-    run_test(test_store_account_code, engine_type).await;
-    run_test(test_store_block_tags, engine_type).await;
-    run_test(test_chain_config_storage, engine_type).await;
-    run_test(test_genesis_block, engine_type).await;
-    run_test(test_iter_accounts, engine_type).await;
-    run_test(test_iter_storage, engine_type).await;
+async fn test_store_suite(engine_type: EngineType, profile: StorageProfile) {
+    run_test(test_store_block, engine_type, profile).await;
+    run_test(test_store_block_number, engine_type, profile).await;
+    run_test(test_store_block_receipt, engine_type, profile).await;
+    run_test(test_store_account_code, engine_type, profile).await;
+    run_test(test_store_block_tags, engine_type, profile).await;
+    run_test(test_chain_config_storage, engine_type, profile).await;
+    run_test(test_genesis_block, engine_type, profile).await;
+    run_test(test_iter_accounts, engine_type, profile).await;
+    run_test(test_iter_storage, engine_type, profile).await;
 }
 
 async fn test_iter_accounts(store: Store) {

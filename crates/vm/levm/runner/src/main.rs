@@ -16,7 +16,7 @@ use ethrex_levm::{
     tracing::LevmCallTracer,
     vm::{VM, VMType},
 };
-use ethrex_storage::Store;
+use ethrex_storage::{Store, StorageProfile};
 use ethrex_vm::DynVmDatabase;
 use log::{debug, error, info};
 use num_bigint::BigUint;
@@ -143,7 +143,7 @@ fn main() {
 
     // DB
     let initial_state = setup_initial_state(&mut runner_input, bytecode);
-    let in_memory_db = Store::new("", ethrex_storage::EngineType::InMemory).unwrap();
+    let in_memory_db = Store::new("", ethrex_storage::EngineType::InMemory, StorageProfile::Default).unwrap();
     let header = BlockHeader {
         state_root: *EMPTY_TRIE_HASH,
         ..Default::default()

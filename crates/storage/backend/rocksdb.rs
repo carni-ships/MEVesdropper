@@ -19,6 +19,135 @@ use std::path::Path;
 use std::sync::Arc;
 use tracing::{info, warn};
 
+/// Memory tuning knobs for RocksDB profiles.
+#[derive(Debug, Clone, Copy)]
+struct RocksDbProfile {
+    /// Global max_background_jobs (compaction and flush threads).
+    max_background_jobs: i32,
+    /// L0 file trigger for compaction.
+    level_zero_file_num_compaction_trigger: i32,
+    /// Slowdown trigger for writes.
+    level_zero_slowdown_writes_trigger: i32,
+    /// Stop writes trigger.
+    level_zero_stop_writes_trigger: i32,
+    /// Target size for L1 files.
+    target_file_size_base: u64,
+    /// Max bytes in L1 (base for level multiplier).
+    max_bytes_for_level_base: u64,
+    /// Total DB write buffer size across all column families.
+    db_write_buffer_size: u64,
+    /// Per-memtable write buffer.
+    write_buffer_size: u64,
+    /// Max number of memtables.
+    max_write_buffer_number: i32,
+    /// Min memtables to merge before flushing.
+    min_write_buffer_number_to_merge: i32,
+    /// Max total WAL size.
+    max_total_wal_size: u64,
+    /// WAL bytes per sync.
+    wal_bytes_per_sync: u64,
+    /// Bytes per sync for data.
+    bytes_per_sync: u64,
+    /// Compaction readahead size.
+    compaction_readahead_size: usize,
+    /// Shared LRU block cache size in bytes.
+    block_cache_size: u64,
+    /// Per-CF: write buffer size for large CFs (trie nodes, flat KV).
+    cf_large_write_buffer: u64,
+    /// Per-CF: write buffer size for normal CFs (headers, bodies, receipts).
+    cf_normal_write_buffer: u64,
+    /// Per-CF: write buffer size for small CFs (hashes, numbers).
+    cf_small_write_buffer: u64,
+    /// Per-CF: max write buffer number.
+    cf_max_write_buffer_number: i32,
+}
+
+impl RocksDbProfile {
+    /// Default profile for production servers.
+    fn default_profile() -> Self {
+        Self {
+            max_background_jobs: 8,
+            level_zero_file_num_compaction_trigger: 2,
+            level_zero_slowdown_writes_trigger: 10,
+            level_zero_stop_writes_trigger: 16,
+            target_file_size_base: 512 * 1024 * 1024,         // 512MB
+            max_bytes_for_level_base: 2 * 1024 * 1024 * 1024, // 2GB
+            db_write_buffer_size: 1024 * 1024 * 1024,         // 1GB
+            write_buffer_size: 128 * 1024 * 1024,              // 128MB
+            max_write_buffer_number: 4,
+            min_write_buffer_number_to_merge: 2,
+            max_total_wal_size: 2 * 1024 * 1024 * 1024,        // 2GB
+            wal_bytes_per_sync: 32 * 1024 * 1024,            // 32MB
+            bytes_per_sync: 32 * 1024 * 1024,                // 32MB
+            compaction_readahead_size: 4 * 1024 * 1024,     // 4MB
+            block_cache_size: 4 * 1024 * 1024 * 1024,         // 4GB
+            cf_large_write_buffer: 512 * 1024 * 1024,       // 512MB
+            cf_normal_write_buffer: 128 * 1024 * 1024,        // 128MB
+            cf_small_write_buffer: 64 * 1024 * 1024,         // 64MB
+            cf_max_write_buffer_number: 6,
+        }
+    }
+
+    /// Tiny profile for small VPS / memory-constrained environments.
+    /// Targets ~256MB total memory usage.
+    fn tiny_profile() -> Self {
+        Self {
+            max_background_jobs: 2,
+            level_zero_file_num_compaction_trigger: 2,
+            level_zero_slowdown_writes_trigger: 8,
+            level_zero_stop_writes_trigger: 12,
+            target_file_size_base: 16 * 1024 * 1024,          // 16MB
+            max_bytes_for_level_base: 64 * 1024 * 1024,       // 64MB
+            db_write_buffer_size: 32 * 1024 * 1024,            // 32MB
+            write_buffer_size: 8 * 1024 * 1024,               // 8MB
+            max_write_buffer_number: 2,
+            min_write_buffer_number_to_merge: 1,
+            max_total_wal_size: 32 * 1024 * 1024,            // 32MB
+            wal_bytes_per_sync: 1 * 1024 * 1024,             // 1MB
+            bytes_per_sync: 1 * 1024 * 1024,                 // 1MB
+            compaction_readahead_size: 512 * 1024,            // 512KB
+            block_cache_size: 128 * 1024 * 1024,              // 128MB
+            cf_large_write_buffer: 16 * 1024 * 1024,         // 16MB
+            cf_normal_write_buffer: 8 * 1024 * 1024,           // 8MB
+            cf_small_write_buffer: 4 * 1024 * 1024,          // 4MB
+            cf_max_write_buffer_number: 2,
+        }
+    }
+
+    /// Large profile for machines with >16GB RAM.
+    fn large_profile() -> Self {
+        Self {
+            max_background_jobs: 16,
+            level_zero_file_num_compaction_trigger: 4,
+            level_zero_slowdown_writes_trigger: 20,
+            level_zero_stop_writes_trigger: 32,
+            target_file_size_base: 1024 * 1024 * 1024,        // 1GB
+            max_bytes_for_level_base: 4 * 1024 * 1024 * 1024, // 4GB
+            db_write_buffer_size: 2 * 1024 * 1024 * 1024,   // 2GB
+            write_buffer_size: 256 * 1024 * 1024,            // 256MB
+            max_write_buffer_number: 6,
+            min_write_buffer_number_to_merge: 2,
+            max_total_wal_size: 4 * 1024 * 1024 * 1024,    // 4GB
+            wal_bytes_per_sync: 64 * 1024 * 1024,           // 64MB
+            bytes_per_sync: 64 * 1024 * 1024,              // 64MB
+            compaction_readahead_size: 8 * 1024 * 1024,      // 8MB
+            block_cache_size: 8 * 1024 * 1024 * 1024,       // 8GB
+            cf_large_write_buffer: 1024 * 1024 * 1024,      // 1GB
+            cf_normal_write_buffer: 256 * 1024 * 1024,       // 256MB
+            cf_small_write_buffer: 128 * 1024 * 1024,       // 128MB
+            cf_max_write_buffer_number: 8,
+        }
+    }
+
+    fn for_profile(profile: crate::store::StorageProfile) -> Self {
+        match profile {
+            crate::store::StorageProfile::Default => Self::default_profile(),
+            crate::store::StorageProfile::Tiny => Self::tiny_profile(),
+            crate::store::StorageProfile::Large => Self::large_profile(),
+        }
+    }
+}
+
 /// RocksDB backend
 #[derive(Debug)]
 pub struct RocksDBBackend {
@@ -27,7 +156,8 @@ pub struct RocksDBBackend {
 }
 
 impl RocksDBBackend {
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+    pub fn open(path: impl AsRef<Path>, profile: crate::store::StorageProfile) -> Result<Self, StoreError> {
+        let profile = RocksDbProfile::for_profile(profile);
         // Rocksdb optimizations options
         let mut opts = Options::default();
         opts.create_if_missing(true);
@@ -36,31 +166,31 @@ impl RocksDBBackend {
         opts.set_max_open_files(-1);
         opts.set_max_file_opening_threads(16);
 
-        opts.set_max_background_jobs(8);
+        opts.set_max_background_jobs(profile.max_background_jobs);
 
-        opts.set_level_zero_file_num_compaction_trigger(2);
-        opts.set_level_zero_slowdown_writes_trigger(10);
-        opts.set_level_zero_stop_writes_trigger(16);
-        opts.set_target_file_size_base(512 * 1024 * 1024); // 512MB
-        opts.set_max_bytes_for_level_base(2 * 1024 * 1024 * 1024); // 2GB L1
+        opts.set_level_zero_file_num_compaction_trigger(profile.level_zero_file_num_compaction_trigger);
+        opts.set_level_zero_slowdown_writes_trigger(profile.level_zero_slowdown_writes_trigger);
+        opts.set_level_zero_stop_writes_trigger(profile.level_zero_stop_writes_trigger);
+        opts.set_target_file_size_base(profile.target_file_size_base);
+        opts.set_max_bytes_for_level_base(profile.max_bytes_for_level_base);
         opts.set_max_bytes_for_level_multiplier(10.0);
         opts.set_level_compaction_dynamic_level_bytes(true);
 
-        opts.set_db_write_buffer_size(1024 * 1024 * 1024); // 1GB
-        opts.set_write_buffer_size(128 * 1024 * 1024); // 128MB
-        opts.set_max_write_buffer_number(4);
-        opts.set_min_write_buffer_number_to_merge(2);
+        opts.set_db_write_buffer_size(profile.db_write_buffer_size as usize);
+        opts.set_write_buffer_size(profile.write_buffer_size as usize);
+        opts.set_max_write_buffer_number(profile.max_write_buffer_number);
+        opts.set_min_write_buffer_number_to_merge(profile.min_write_buffer_number_to_merge);
 
         opts.set_wal_recovery_mode(rocksdb::DBRecoveryMode::PointInTime);
-        opts.set_max_total_wal_size(2 * 1024 * 1024 * 1024); // 2GB
-        opts.set_wal_bytes_per_sync(32 * 1024 * 1024); // 32MB
-        opts.set_bytes_per_sync(32 * 1024 * 1024); // 32MB
+        opts.set_max_total_wal_size(profile.max_total_wal_size);
+        opts.set_wal_bytes_per_sync(profile.wal_bytes_per_sync);
+        opts.set_bytes_per_sync(profile.bytes_per_sync);
         opts.set_use_fsync(false); // fdatasync
 
         opts.set_enable_pipelined_write(true);
         opts.set_allow_concurrent_memtable_write(true);
         opts.set_enable_write_thread_adaptive_yield(true);
-        opts.set_compaction_readahead_size(4 * 1024 * 1024); // 4MB
+        opts.set_compaction_readahead_size(profile.compaction_readahead_size);
         opts.set_advise_random_on_open(false);
         opts.set_compression_type(rocksdb::DBCompressionType::None);
 
@@ -86,7 +216,7 @@ impl RocksDBBackend {
 
         // Shared block cache for all column families: caches decompressed SST data
         // blocks in userspace, reducing kernel I/O for hot data (trie nodes, accounts).
-        let block_cache = Cache::new_lru_cache(4 * 1024 * 1024 * 1024); // 4GB
+        let block_cache = Cache::new_lru_cache(profile.block_cache_size as usize);
 
         let mut cf_descriptors = Vec::new();
         for cf_name in &all_cfs_to_open {
@@ -104,9 +234,9 @@ impl RocksDBBackend {
 
             match cf_name.as_str() {
                 HEADERS | BODIES => {
-                    cf_opts.set_write_buffer_size(128 * 1024 * 1024); // 128MB
-                    cf_opts.set_max_write_buffer_number(4);
-                    cf_opts.set_target_file_size_base(256 * 1024 * 1024); // 256MB
+                    cf_opts.set_write_buffer_size(profile.cf_normal_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 2);
 
                     let mut block_opts = BlockBasedOptions::default();
                     block_opts.set_block_size(32 * 1024); // 32KB blocks
@@ -114,9 +244,9 @@ impl RocksDBBackend {
                     cf_opts.set_block_based_table_factory(&block_opts);
                 }
                 CANONICAL_BLOCK_HASHES | BLOCK_NUMBERS => {
-                    cf_opts.set_write_buffer_size(64 * 1024 * 1024); // 64MB
-                    cf_opts.set_max_write_buffer_number(3);
-                    cf_opts.set_target_file_size_base(128 * 1024 * 1024); // 128MB
+                    cf_opts.set_write_buffer_size(profile.cf_small_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number - 1);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 4);
 
                     let mut block_opts = BlockBasedOptions::default();
                     block_opts.set_block_size(16 * 1024); // 16KB
@@ -125,10 +255,10 @@ impl RocksDBBackend {
                     cf_opts.set_block_based_table_factory(&block_opts);
                 }
                 ACCOUNT_TRIE_NODES | STORAGE_TRIE_NODES => {
-                    cf_opts.set_write_buffer_size(512 * 1024 * 1024); // 512MB
-                    cf_opts.set_max_write_buffer_number(6);
-                    cf_opts.set_min_write_buffer_number_to_merge(2);
-                    cf_opts.set_target_file_size_base(256 * 1024 * 1024); // 256MB
+                    cf_opts.set_write_buffer_size(profile.cf_large_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number);
+                    cf_opts.set_min_write_buffer_number_to_merge(profile.min_write_buffer_number_to_merge);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 2);
                     cf_opts.set_memtable_prefix_bloom_ratio(0.2); // Bloom filter
 
                     let mut block_opts = BlockBasedOptions::default();
@@ -138,10 +268,10 @@ impl RocksDBBackend {
                     cf_opts.set_block_based_table_factory(&block_opts);
                 }
                 ACCOUNT_FLATKEYVALUE | STORAGE_FLATKEYVALUE => {
-                    cf_opts.set_write_buffer_size(512 * 1024 * 1024); // 512MB
-                    cf_opts.set_max_write_buffer_number(6);
-                    cf_opts.set_min_write_buffer_number_to_merge(2);
-                    cf_opts.set_target_file_size_base(256 * 1024 * 1024); // 256MB
+                    cf_opts.set_write_buffer_size(profile.cf_large_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number);
+                    cf_opts.set_min_write_buffer_number_to_merge(profile.min_write_buffer_number_to_merge);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 2);
                     cf_opts.set_memtable_prefix_bloom_ratio(0.2); // Bloom filter
 
                     let mut block_opts = BlockBasedOptions::default();
@@ -151,9 +281,9 @@ impl RocksDBBackend {
                     cf_opts.set_block_based_table_factory(&block_opts);
                 }
                 ACCOUNT_CODES => {
-                    cf_opts.set_write_buffer_size(128 * 1024 * 1024); // 128MB
-                    cf_opts.set_max_write_buffer_number(3);
-                    cf_opts.set_target_file_size_base(256 * 1024 * 1024); // 256MB
+                    cf_opts.set_write_buffer_size(profile.cf_normal_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number - 1);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 2);
 
                     cf_opts.set_enable_blob_files(true);
                     // Small bytecodes should go inline (mainly for delegation indicators)
@@ -166,9 +296,9 @@ impl RocksDBBackend {
                     cf_opts.set_block_based_table_factory(&block_opts);
                 }
                 RECEIPTS => {
-                    cf_opts.set_write_buffer_size(128 * 1024 * 1024); // 128MB
-                    cf_opts.set_max_write_buffer_number(3);
-                    cf_opts.set_target_file_size_base(256 * 1024 * 1024); // 256MB
+                    cf_opts.set_write_buffer_size(profile.cf_normal_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number - 1);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 2);
 
                     let mut block_opts = BlockBasedOptions::default();
                     block_opts.set_block_size(32 * 1024); // 32KB
@@ -177,9 +307,9 @@ impl RocksDBBackend {
                 }
                 _ => {
                     // Default for other CFs
-                    cf_opts.set_write_buffer_size(64 * 1024 * 1024); // 64MB
-                    cf_opts.set_max_write_buffer_number(3);
-                    cf_opts.set_target_file_size_base(128 * 1024 * 1024); // 128MB
+                    cf_opts.set_write_buffer_size(profile.cf_small_write_buffer as usize);
+                    cf_opts.set_max_write_buffer_number(profile.cf_max_write_buffer_number - 1);
+                    cf_opts.set_target_file_size_base(profile.target_file_size_base / 4);
 
                     let mut block_opts = BlockBasedOptions::default();
                     block_opts.set_block_size(16 * 1024);

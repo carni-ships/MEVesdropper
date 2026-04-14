@@ -3,7 +3,7 @@
 // - Go-Ethereum, specifically: https://github.com/ethereum/go-ethereum/blob/368e16f39d6c7e5cce72a92ec289adbfbaed4854/eth/filters/filter.go
 // - Ethereum's reference: https://ethereum.org/en/developers/docs/apis/json-rpc/#eth_newfilter
 use ethrex_common::types::BlockNumber;
-use ethrex_storage::Store;
+use ethrex_storage::{Store, StorageProfile};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -267,7 +267,7 @@ mod tests {
     };
     use crate::{types::block_identifier::BlockIdentifier, utils::RpcRequest};
     use ethrex_common::types::Genesis;
-    use ethrex_storage::{EngineType, Store};
+    use ethrex_storage::{EngineType, Store, StorageProfile};
 
     use serde_json::{Value, json};
 
@@ -429,7 +429,7 @@ mod tests {
         json_req: serde_json::Value,
         filters_pointer: ActiveFilters,
     ) -> u64 {
-        let storage = Store::new("in-mem", EngineType::InMemory)
+        let storage = Store::new("in-mem", EngineType::InMemory, StorageProfile::Default)
             .expect("Fatal: could not create in memory test db");
         let mut context = default_context_with_storage(storage).await;
         context.active_filters = filters_pointer.clone();
@@ -485,7 +485,7 @@ mod tests {
         );
         let active_filters = Arc::new(Mutex::new(HashMap::from([filter])));
 
-        let storage = Store::new("in-mem", EngineType::InMemory)
+        let storage = Store::new("in-mem", EngineType::InMemory, StorageProfile::Default)
             .expect("Fatal: could not create in memory test db");
 
         let mut context = default_context_with_storage(storage).await;
@@ -505,7 +505,7 @@ mod tests {
     async fn removing_non_existing_filter_returns_false() {
         let active_filters = Arc::new(Mutex::new(HashMap::new()));
 
-        let storage = Store::new("in-mem", EngineType::InMemory)
+        let storage = Store::new("in-mem", EngineType::InMemory, StorageProfile::Default)
             .expect("Fatal: could not create in memory test db");
         let mut context = default_context_with_storage(storage).await;
         context.active_filters = active_filters.clone();

@@ -14,7 +14,7 @@ use ethrex_levm::{
     tracing::LevmCallTracer,
     vm::{VM, VMType},
 };
-use ethrex_storage::Store;
+use ethrex_storage::{Store, StorageProfile};
 use ethrex_vm::DynVmDatabase;
 use rustc_hash::FxHashMap;
 use std::hint::black_box;
@@ -53,7 +53,7 @@ pub fn run_with_levm(contract_code: &str, runs: u64, calldata: &str) {
 
 fn init_db(bytecode: Bytes) -> GeneralizedDatabase {
     // The store type for this bench shouldn't matter as all operations use the LEVM cache
-    let in_memory_db = Store::new("", ethrex_storage::EngineType::InMemory).unwrap();
+    let in_memory_db = Store::new("", ethrex_storage::EngineType::InMemory, StorageProfile::Default).unwrap();
     let header = BlockHeader {
         state_root: *EMPTY_TRIE_HASH,
         ..Default::default()

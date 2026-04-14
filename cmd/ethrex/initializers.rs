@@ -1,5 +1,5 @@
 use crate::{
-    cli::{LogColor, Options},
+    cli::{LogColor, Options, SyncSource},
     utils::{
         display_chain_initialization, get_client_version, get_client_version_string, init_datadir,
         is_memory_datadir, parse_socket_addr, read_jwtsecret_file, read_node_config_file,
@@ -23,7 +23,7 @@ use ethrex_p2p::{
     types::{NetworkConfig, Node, NodeRecord},
     utils::public_key_from_signing_key,
 };
-use ethrex_storage::{EngineType, Store, error::StoreError, has_valid_db, read_chain_id_from_db};
+use ethrex_storage::{EngineType, Store, StorageProfile, error::StoreError, has_valid_db, read_chain_id_from_db};
 use local_ip_address::{local_ip, local_ipv6};
 use rand::rngs::OsRng;
 use secp256k1::SecretKey;
@@ -143,29 +143,36 @@ pub fn init_metrics(opts: &Options, network: &Network, tracker: TaskTracker) {
 }
 
 /// Opens a new or pre-existing Store and loads the initial state provided by the network
-pub async fn init_store(datadir: impl AsRef<Path>, genesis: Genesis) -> Result<Store, StoreError> {
-    let mut store = open_store(datadir.as_ref())?;
+pub async fn init_store(
+    datadir: impl AsRef<Path>,
+    genesis: Genesis,
+    profile: StorageProfile,
+) -> Result<Store, StoreError> {
+    let mut store = open_store(datadir.as_ref(), profile)?;
     store.add_initial_state(genesis).await?;
     Ok(store)
 }
 
 /// Initializes a pre-existing Store
 pub async fn load_store(datadir: &Path) -> Result<Store, StoreError> {
-    let store = open_store(datadir)?;
+    let store = open_store(datadir, StorageProfile::Default)?;
     store.load_initial_state().await?;
     Ok(store)
 }
 
 /// Opens a pre-existing Store or creates a new one
-pub fn open_store(datadir: &Path) -> Result<Store, StoreError> {
+pub fn open_store(
+    datadir: &Path,
+    profile: StorageProfile,
+) -> Result<Store, StoreError> {
     if is_memory_datadir(datadir) {
-        Store::new(datadir, EngineType::InMemory)
+        Store::new(datadir, EngineType::InMemory, profile)
     } else {
         #[cfg(feature = "rocksdb")]
         let engine_type = EngineType::RocksDB;
         #[cfg(feature = "metrics")]
         ethrex_metrics::process::set_datadir_path(datadir.to_path_buf());
-        Store::new(datadir, engine_type)
+        Store::new(datadir, engine_type, profile)
     }
 }
 
@@ -498,7 +505,7 @@ pub async fn init_l1(
     debug!("Preloading KZG trusted setup");
     ethrex_crypto::kzg::warm_up_trusted_setup();
 
-    let store = match init_store(&datadir, genesis).await {
+    let store = match init_store(&datadir, genesis, opts.storage_profile).await {
         Ok(store) => store,
         Err(err @ StoreError::IncompatibleDBVersion { .. })
         | Err(err @ StoreError::NotFoundDBVersion { .. }) => {
@@ -606,7 +613,67 @@ pub async fn init_l1(
         init_metrics(&opts, &network, tracker.clone());
     }
 
-    if opts.dev {
+    // Initialize sync - either RPC-based or P2P-based
+    if opts.sync_source == SyncSource::Rpc {
+        // Start RPC-based sync
+        info!(
+            "Starting RPC sync with endpoint: {}, poll_interval: 2000ms",
+            opts.sync_rpc_url
+        );
+
+        // Get chain_id from network
+        let chain_id = network.get_genesis().map(|g| g.config.chain_id).unwrap_or(0);
+
+        // Create Berachain indexer if this is a Berachain chain
+        let indexer: Option<Arc<crate::berachain_indexer::BerachainIndexer>> =
+            if chain_id == 80094 || chain_id == 80069 {
+                let indexer_db_path = datadir.join("berachain_indexer.db");
+                info!("Initializing Berachain indexer at {:?}", indexer_db_path);
+                match crate::berachain_indexer::BerachainIndexer::new(&indexer_db_path, chain_id).await {
+                    Ok(idx) => Some(Arc::new(idx)),
+                    Err(e) => {
+                        warn!("Failed to create Berachain indexer: {}. Continuing without indexing.", e);
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+        // Spawn indexer HTTP API server if indexer is enabled
+        if let Some(ref indexer) = indexer {
+            let indexer_addr: SocketAddr = format!("127.0.0.1:{}", opts.indexer_api_port)
+                .parse()
+                .expect("Invalid indexer API address");
+            let indexer_clone = indexer.clone();
+            info!("Starting Berachain Indexer API server at http://{}", indexer_addr);
+            tracker.spawn(async move {
+                if let Err(e) = crate::indexer_server::start_indexer_server(indexer_clone, indexer_addr).await {
+                    error!("Indexer API server error: {}", e);
+                }
+            });
+        }
+
+        let rpc_syncer = crate::rpc_sync::RpcSyncer::new(
+            crate::rpc_sync::RpcSyncConfig {
+                rpc_url: opts.sync_rpc_url.clone(),
+                poll_interval_ms: 2000,
+                batch_size: opts.sync_batch_size,
+                from_block: opts.sync_from_block,
+            },
+            store.clone(),
+            blockchain.clone(),
+            cancel_token.clone(),
+            indexer,
+            chain_id,
+        )
+        .await
+        .expect("Failed to create RPC syncer");
+
+        tracker.spawn(async move {
+            rpc_syncer.start_sync().await;
+        });
+    } else if opts.dev {
         #[cfg(feature = "dev")]
         init_dev_network(&opts, &store, tracker.clone()).await;
     } else if !opts.p2p_disabled {

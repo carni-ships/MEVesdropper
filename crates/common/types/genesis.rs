@@ -281,6 +281,8 @@ lazy_static::lazy_static! {
             (1, "mainnet"),
             (11155111, "sepolia"),
             (560048, "hoodi"),
+            (80094, "berachain"),
+            (80069, "bepolia"),
             (9, "L1 local devnet"),
             (65536999, "L2 local devnet"),
         ])
