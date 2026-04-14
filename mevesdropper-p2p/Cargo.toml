@@ -1,0 +1,51 @@
+[package]
+name = "mevesdropper-p2p"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight P2P transaction gossip client for MEVesdropper"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Crypto
+secp256k1 = { version = "0.27", features = ["std", "rand"] }
+
+# RLP encoding/decoding
+rlp = "0.5"
+
+# Common types
+mevesdropper-types = { path = "../mevesdropper-types" }
+ethereum-types = "0.15"
+
+# Hex encoding
+hex = "0.4"
+
+# Base64 encoding
+base64 = "0.21"
+
+# Networking
+bytes = "1"
+snap = "1"
+
+# Logging
+tracing = "0.1"
+
+# Error handling
+thiserror = "1"
+
+# Random
+rand = "0.8"
+
+# AES/GCM for ECIES encryption
+aes = "0.8"
+ctr = "0.9"
+sha2 = "0.10"
+hmac = "0.12"
+concat-kdf = "0.1"
+
+# Keccak256
+keccak-hash = "0.10"
+
+[dev-dependencies]
+tokio-test = "0.4"

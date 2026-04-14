@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  mevesdropper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mevesdropper
+    restart: unless-stopped
+    environment:
+      - RPC_URL=${RPC_URL:-https://rpc.berachain.com/}
+      - CHAIN_ID=${CHAIN_ID:-80094}
+      - P2P=${P2P:-false}
+      - POOLS=${POOLS:-}
+      - P2P_SECRET_KEY=${P2P_SECRET_KEY:-}
+    volumes:
+      - ./data:/data
+    network_mode: host
+    # Note: P2P requires host networking to access port 30303
+
+  # Optional: Local RPC fallback (for development)
+  # berachain-rpc:
+  #   image: ghcr.io/berachain/nethermind:latest
+  #   container_name: berachain-rpc
+  #   restart: unless-stopped
+  #   ports:
+  #     - "8545:8545"
+  #   environment:
+  #     - NETWORK=berachain
+  #   volumes:
+  #     - ./data/berachain:/root/nethermind
