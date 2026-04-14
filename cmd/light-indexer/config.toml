@@ -1,0 +1,80 @@
+# Event Indexer Configuration
+#
+# Add contracts and events here - no code changes needed!
+#
+# To add a new contract:
+#   1. Add a [[contract]] section
+#   2. List the events to index
+#
+# Event signatures can be:
+#   - Full signature: "Transfer(address,address,uint256)"
+#   - Or pre-computed topic0: topic0 = "0xddf252ad..."
+
+# HONEY Token (ERC20)
+[[contract]]
+name = "HONEY"
+address = "0xFCBD14DC51f0A4d49d5E53C2e0950e0bC26d0Dce"
+
+[[contract.events]]
+name = "Transfer"
+signature = "Transfer(address,address,uint256)"
+
+[[contract.events]]
+name = "Approval"
+signature = "Approval(address,address,uint256)"
+
+# Re7 Honey Vault
+[[contract]]
+name = "Re7HoneyVault"
+address = "0x30BbA9CD9Eb8c95824aa42Faa1Bb397b07545bc1"
+
+[[contract.events]]
+name = "Transfer"
+signature = "Transfer(address,address,uint256)"
+
+[[contract.events]]
+name = "Deposit"
+signature = "Deposit(address,uint256,uint256)"
+
+[[contract.events]]
+name = "Withdraw"
+signature = "Withdraw(address,uint256,uint256)"
+
+# BGT (Berachain Governance Token)
+[[contract]]
+name = "BGT"
+address = "0x656b95E550C07a9ffe548bd4085c72418Ceb1dBa"
+
+[[contract.events]]
+name = "Transfer"
+signature = "Transfer(address,address,uint256)"
+
+# Staking Contract
+[[contract]]
+name = "Staking"
+address = "0xb79b43DDb05d73bDAb38EAAf1b8F2f4C5D3e2B6a"
+
+[[contract.events]]
+name = "Stake"
+signature = "Stake(address,uint256)"
+
+[[contract.events]]
+name = "Unstake"
+signature = "Unstake(address,uint256)"
+
+[[contract.events]]
+name = "Claim"
+signature = "Claim(address,uint256)"
+
+# Governance Contract
+[[contract]]
+name = "Governance"
+address = "0x4f4A5c21f94B8e8F5B5E97Fc0C3f1b45039Ae7cD"
+
+[[contract.events]]
+name = "VoteCast"
+signature = "VoteCast(address,uint256,bool,uint256)"
+
+[[contract.events]]
+name = "ProposalCreated"
+signature = "ProposalCreated(uint256,address,address,string)"

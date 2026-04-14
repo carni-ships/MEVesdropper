@@ -1,0 +1,50 @@
+[package]
+name = "light-tx-gossip"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight P2P transaction gossip client - no blockchain dependencies"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Crypto (from ethrex)
+secp256k1 = { workspace = true, features = ["std"] }
+
+# RLP encoding/decoding
+ethrex-rlp = { path = "../../crates/common/rlp" }
+
+# Common types (H256, H512, ForkId, Transaction, keccak256)
+ethrex-common = { path = "../../crates/common", features = ["secp256k1"] }
+
+# Crypto (keccak256)
+ethrex-crypto = { path = "../../crates/common/crypto" }
+
+# Hex encoding
+hex = { workspace = true }
+
+# Base64 encoding
+base64 = "0.21"
+
+# Networking
+bytes = { workspace = true }
+snap = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Random
+rand = { workspace = true }
+
+# AES/GCM for ECIES encryption
+aes = "0.8"
+ctr = "0.9"
+sha2 = { workspace = true }
+hmac = "0.12"
+concat-kdf = "0.1"
+
+[dev-dependencies]
+tokio-test = "0.4"
