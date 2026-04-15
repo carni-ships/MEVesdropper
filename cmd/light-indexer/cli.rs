@@ -1,17 +1,63 @@
 use clap::Parser;
 use std::path::PathBuf;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chain {
+    Bepolia,
+    Mainnet,
+}
+
+impl Chain {
+    pub fn chain_id(self) -> u64 {
+        match self {
+            Chain::Bepolia => 80069,
+            Chain::Mainnet => 80094,
+        }
+    }
+
+    pub fn rpc_url(self) -> &'static str {
+        match self {
+            Chain::Bepolia => "https://bepolia.rpc.berachain.com/",
+            Chain::Mainnet => "https://rpc.berachain.com/",
+        }
+    }
+}
+
+impl std::fmt::Display for Chain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Chain::Bepolia => write!(f, "bepolia"),
+            Chain::Mainnet => write!(f, "mainnet"),
+        }
+    }
+}
+
+impl std::str::FromStr for Chain {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "bepolia" | "berachain-testnet" | "testnet" => Ok(Chain::Bepolia),
+            "mainnet" | "berachain" => Ok(Chain::Mainnet),
+            _ => Err(format!("Unknown chain: {s}. Valid: bepolia, mainnet")),
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(name = "berachain-indexer")]
 #[command(about = "Ultra-lightweight Berachain event indexer - config-driven")]
 pub struct Args {
-    /// RPC endpoint URL
-    #[arg(long, default_value = "https://bepolia.rpc.berachain.com/")]
-    pub rpc_url: String,
+    /// Chain to use: "bepolia" (default) or "mainnet"
+    #[arg(long, value_parser = clap::value_parser!(Chain), default_value = "bepolia", alias = "network")]
+    pub chain: Chain,
 
-    /// Chain ID (80094 = mainnet, 80069 = bepolia)
-    #[arg(long, default_value = "80069")]
-    pub chain_id: u64,
+    /// RPC endpoint URL (auto-set based on --chain, but can be overridden)
+    #[arg(long)]
+    pub rpc_url: Option<String>,
+
+    /// Chain ID (80094 = mainnet, 80069 = bepolia, auto-set based on --chain)
+    #[arg(long)]
+    pub chain_id: Option<u64>,
 
     /// Database path for indexed events
     #[arg(long, default_value = "./berachain_indexer.db")]
@@ -125,7 +171,7 @@ pub struct Args {
 
     /// Enable P2P transaction gossip mode
     /// Connects to Berachain bootnodes to receive transaction gossip directly
-    #[arg(long, default_value = "false")]
+    #[arg(long, default_value = "true")]
     pub p2p: bool,
 
     /// Secret key for P2P identity (hex, 32 bytes)

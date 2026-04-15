@@ -92,9 +92,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let args = Args::parse();
 
+    // Resolve effective RPC URL and chain ID from chain + optional overrides
+    let chain_id = args.chain_id.unwrap_or_else(|| args.chain.chain_id());
+    let rpc_url = args.rpc_url.clone().unwrap_or_else(|| args.chain.rpc_url().to_string());
+
     info!("Berachain Light Indexer");
-    info!("RPC URL: {}", args.rpc_url);
-    info!("Chain ID: {}", args.chain_id);
+    info!("Chain: {}", args.chain);
+    info!("RPC URL: {}", rpc_url);
+    info!("Chain ID: {}", chain_id);
 
     // Load config
     let config = if let Some(config_path) = &args.config {
@@ -117,9 +122,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Test RPC connection
     info!("Testing RPC connection...");
-    let rpc_url = args.rpc_url.clone();
+    let rpc_url_clone = rpc_url.clone();
     let block = tokio::task::spawn_blocking(move || {
-        let client = HttpClient::new(&rpc_url)?;
+        let client = HttpClient::new(&rpc_url_clone)?;
         client.get_block_number()
     })
     .await
@@ -138,9 +143,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let to = parts[0].to_string();
         let data = parts[1].to_string();
         info!("Making one-shot eth_call to {} with data {}", to, data);
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url_call = rpc_url.clone();
         let call_result = tokio::task::spawn_blocking(move || {
-            let client = HttpClient::new(&rpc_url)?;
+            let client = HttpClient::new(&rpc_url_call)?;
             client.eth_call(&to, &data, None)
         })
         .await
@@ -157,9 +162,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         const HONEY_ADDRESS: &str = "0xFCBD14DC51f0A4d49d5E53C2e0950e0bC26d0Dce";
         info!("Querying HONEY balance for {}", address);
         let data = format!("0x70a08231000000000000000000000000{}", &address[2..]);
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url_balance = rpc_url.clone();
         let balance_result = tokio::task::spawn_blocking(move || {
-            let client = HttpClient::new(&rpc_url)?;
+            let client = HttpClient::new(&rpc_url_balance)?;
             client.eth_call(HONEY_ADDRESS, &data, None)
         })
         .await
@@ -182,9 +187,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             vec![]
         };
 
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url_proof = rpc_url.clone();
         let block_number = tokio::task::spawn_blocking(move || {
-            let client = HttpClient::new(&rpc_url)?;
+            let client = HttpClient::new(&rpc_url_proof)?;
             client.get_block_number()
         })
         .await
@@ -193,9 +198,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         info!("Fetching Merkle proof for {} at block {}", address, block_number);
 
         // Get the block header to get verified state root
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url_header = rpc_url.clone();
         let block_header = tokio::task::spawn_blocking(move || {
-            let client = HttpClient::new(&rpc_url)?;
+            let client = HttpClient::new(&rpc_url_header)?;
             client.get_block_header(block_number)
         })
         .await
@@ -204,11 +209,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         info!("Verified state root: {}", block_header.state_root);
 
         // Fetch the proof (uses "latest" block)
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url_proof2 = rpc_url.clone();
         let address_for_proof = address.clone();
         let storage_keys_for_proof = storage_keys.clone();
         let proof = tokio::task::spawn_blocking(move || {
-            let client = HttpClient::new(&rpc_url)?;
+            let client = HttpClient::new(&rpc_url_proof2)?;
             client.get_proof(&address_for_proof, &storage_keys_for_proof)
         })
         .await
@@ -289,7 +294,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
 
         let pools = discover_pools(
-            &args.rpc_url,
+            &rpc_url,
             factory_address,
             args.discover_from_block,
             &event_topic,
@@ -319,9 +324,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         info!("Starting DEX watcher...");
         info!("Beacon API: {}", beacon_api);
-        info!("RPC: {}", args.rpc_url);
+        info!("RPC: {}", rpc_url);
 
-        let mut watcher = DexWatcher::new(&args.rpc_url, &beacon_api)
+        let mut watcher = DexWatcher::new(&rpc_url, &beacon_api)
             .map_err(|e| format!("Failed to create watcher: {}", e))?;
 
         // Load pools from file if specified
@@ -396,20 +401,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 secp256k1::SecretKey::new(&mut secp256k1::rand::thread_rng())
             };
 
-            // Create P2P client with mainnet config
-            let mut config = ClientConfig::berachain(secret_key);
+            // Create P2P client with chain-appropriate config
+            let mut config = match chain_id {
+                80094 => {
+                    info!("Using Berachain mainnet P2P config");
+                    ClientConfig::berachain(secret_key)
+                }
+                80069 => {
+                    info!("Using Berachain bepolia P2P config");
+                    ClientConfig::bepolia(secret_key)
+                }
+                _ => {
+                    warn!("Unknown chain_id {}, defaulting to mainnet P2P config", chain_id);
+                    ClientConfig::berachain(secret_key)
+                }
+            };
             let pools = watcher.pools.clone();
 
-            // Mainnet chain config
-            const MAINNET_CHAIN_ID: u64 = 80094;
-            const MAINNET_PRAGUE_TIME: u64 = 1749056400; // July 4, 2025
-
-            // Compute proper ForkId for mainnet
+            // Compute chain-specific ForkId
             // ForkId = CRC32(genesis_hash || all fork timestamps up to head)
-            // For mainnet at current time, all forks are passed so fork_next = 0
-            match compute_fork_id(MAINNET_CHAIN_ID, MAINNET_PRAGUE_TIME) {
+            // For current time (April 2026), all forks are passed so fork_next = 0
+            const PRAGUE_TIME_MAINNET: u64 = 1749056400; // July 4, 2025
+            const PRAGUE_TIME_BEPOLIA: u64 = 1749656400; // July 11, 2025 (approx)
+            let prague_time = match chain_id {
+                80094 => PRAGUE_TIME_MAINNET,
+                80069 => PRAGUE_TIME_BEPOLIA,
+                _ => PRAGUE_TIME_MAINNET,
+            };
+            match compute_fork_id(chain_id, prague_time) {
                 Ok(fork_id) => {
-                    info!("Computed ForkId for mainnet: {}", fork_id);
+                    info!("Computed ForkId for chain {}: {}", chain_id, fork_id);
                     config.set_fork_id(fork_id);
                 }
                 Err(e) => {
@@ -430,6 +451,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     // Start runs the message loop in a background task
                     if let Err(e) = client.start().await {
                         warn!("P2P client error: {}", e);
+                    } else {
+                        // Give connections a moment to establish
+                        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+                        let peers = client.peer_count().await;
+                        if peers > 0 {
+                            info!("P2P connected successfully! Peers: {}", peers);
+                        } else {
+                            warn!("P2P started but no peers connected yet — may need more time or check network");
+                        }
                     }
                     Some(client)
                 }
@@ -524,7 +554,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Create event indexer
     info!("Creating event indexer...");
-    let event_indexer = EventIndexer::new(&args.rpc_url, event_indexer::EventRegistry::from_config(&config)?)?;
+    let event_indexer = EventIndexer::new(&rpc_url, event_indexer::EventRegistry::from_config(&config)?)?;
     info!("Event indexer initialized");
 
     // Index mode - scan blocks for events
@@ -542,7 +572,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Default: run both indexer and event indexer
-    let indexer = LightIndexer::new(&args.db_path, args.chain_id).await?;
+    let indexer = LightIndexer::new(&args.db_path, chain_id).await?;
     info!("Running indexer + event indexer...");
 
     let mut current_block = if args.from_block > 0 {
@@ -568,7 +598,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Main loop
     loop {
         let remote_head = {
-            let url = args.rpc_url.clone();
+            let url = rpc_url.clone();
             match tokio::task::spawn_blocking(move || {
                 let client = HttpClient::new(&url).unwrap();
                 client.get_block_number()
@@ -592,7 +622,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Legacy BGT/Staking/Governance indexing
-        let rpc_url = args.rpc_url.clone();
+        let rpc_url = rpc_url.clone();
         let result = tokio::task::spawn_blocking(move || {
             sync_block_sync(&rpc_url, current_block)
         })
@@ -622,7 +652,7 @@ async fn index_events_loop(indexer: &EventIndexer, args: &Args) -> Result<(), Bo
 
     loop {
         let remote_head = {
-            let client = HttpClient::new(&args.rpc_url).unwrap();
+            let client = HttpClient::new(args.rpc_url.as_deref().unwrap_or_default()).unwrap();
             client.get_block_number().unwrap_or(0)
         };
 
